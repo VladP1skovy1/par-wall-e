@@ -7,101 +7,90 @@
 #ifndef IMR_PLANNER
 #define IMR_PLANNER
 
+#include <limits>
+#include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
-#ifdef _MORSE
-    #include "libCCMorse/WindowProxy.h"
-#endif // _MORSE
-
-// #include "imr-h/imr_config.h"
-
 #include "map_grid.h"
-#include "dijkstra_heap.h"
 
-// Allow visualization of Dijkstra
-//#define DIJKSTRA_VIS
+constexpr int STRAIGHT_COST = 10;
+constexpr int DIAGONAL_COST = 14;
+constexpr double OCCUPIED_THRESHOLD = 0.7;
 
-/**
-    Planner class is essential class for users. Here the Dijkstra's algorithm
-    shall be implemented with all the necessary features to achieve final path
-    plan. By default it does not contain many methods, because is shall be done
-    by user.
-*/
+using RobotPath = std::vector<std::pair<int, int> >;
 
 namespace imr {
 
 class CPlanner {
     private:
-        CMapGrid *map;              // map over which planner makes the plans
-        void inflateMap(void);
+
+        std::unique_ptr<CMapGrid> map;
+
+        void inflateMap(int radius);
+        bool blocked(int x, int y);
 
         /**
-            Dijkstra's algorithm. Plans over inflated map, therefore it
-            is necessary to inflate it first.
-
-            @return true if path exists, false otherwise
+            Dijkstra's algorithm over the inflated map.
+            @return path from finish (first element) to start (last), empty if unreachable
         */
-        bool dijkstra(int x, int y);
+        RobotPath dijkstra(std::pair<int, int> start, std::pair<int, int> finish);
 
         /**
-            Takes the plan produced by Dijkstra and makes smooth path.
-            Smooth path is stored back to plan, goal is first element,
-            start is the last one
+            Dijkstra from start over the whole inflated map (or until finish
+            is settled, if given). Costs and parents are indexed y * width + x.
         */
-        void smooth_path(void);
+        struct SearchResult {
+            std::vector<int> cost;    // UNREACHABLE if not reached
+            std::vector<int> parent;  // -1 for start / not reached
+        };
+        SearchResult search(std::pair<int, int> start, std::optional<std::pair<int, int> > finish);
 
+        /**
+            The robot's own cell can end up inside inflated obstacles when it
+            drives close to a wall. Search then starts from the nearest free cell.
+        */
+        std::optional<std::pair<int, int> > nearestFreeCell(int x, int y);
+
+        /**
+            Removes intermediate points that are in direct line of sight.
+        */
+        RobotPath smooth_path(const RobotPath &path);
 
     public:
-        /**
-            Contructor. Initializes the internal configuration cfg with values
-            from cfg given as parameter.
-        */
         CPlanner();
 
-
         /**
-            Map setter. Assign new map to private map and
-            create new infmap to fit the map's size
+            Takes a snapshot of the given map and inflates obstacles by
+            robot_radius cells. Call once per planning cycle.
         */
-        void setMap(CMapGrid &map);
-
+        void setMap(CMapGrid &new_map, int robot_radius);
 
         /**
-            Method to be done by users. This method makes the plan with starting
-            and goal position stored in the configuration cfg over the map.
-            It should contain calls for map inflation, Dijkstra's algorithm and
-            path smoothing.
-
-            Implementation of this method and structure of the final plan is up to
-            user himself. Hint: generaly good solution is to create a new class
-            representing the plan. This class can contain many useful functions like
-            get goal position, get next position etc.
-
-            @return true if path was found, false otherwise (goal position is not
-                    reachable)
+            Plans over the inflated map from setMap().
+            @return {raw dijkstra path, smoothed path}; both empty if unreachable.
+                    Goal is the first element, start the last one.
         */
-        bool plan(int x0, int y0, int x1, int y1);
+        std::pair<RobotPath, RobotPath> plan(int x0, int y0, int x1, int y1);
 
         /**
-            Bresenham algorithm for drawing a straight line. Output of the method is
-            not defined (it does not draw anywhere, just generates [X,Y] points of
-            the line). There is TODO line in the lower part of the method for user to
-            implement required functionality.
-
-            EDIT: the method has to be adjusted for smoothing path purposes. It walks through
-            points on a line between two points. If it hits a wall, it returns false
-            as an indication that those points are not straight visible
-
-            @param x0   X coordinate of the first (starting) point
-            @param y0   Y coordinate of the first (starting) point
-            @param x1   X coordinate of the second (goal) point
-            @param y1   Y coordinate of the second (goal) point
-
-            @return true if there is no wall between given point
+            @return true if there is no obstacle on the line between the points
         */
         bool bresenham(int x0, int y0, int x1, int y1);
 
-};}
+        static constexpr int UNREACHABLE = std::numeric_limits<int>::max();
+
+        /**
+            Path cost from (x, y) to every cell of the inflated map, indexed
+            y * width + x; UNREACHABLE where no path exists.
+        */
+        std::vector<int> costsFrom(int x, int y);
+
+        CMapGrid &getMap() { return *map; }
+};
+
+}  // namespace imr
 
 #endif

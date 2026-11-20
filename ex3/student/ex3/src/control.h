@@ -11,7 +11,10 @@
 #include <mutex>
 
 #include "map_grid.h"
+#include "point.h"
 #include "robot_client/robot_client.h"
+
+class SNDNavigation;
 
 /**
     Class CControl provides communication with the robot (in simulator or the
@@ -20,6 +23,8 @@
 */
 
 namespace imr {
+
+class CCanvas;
 
 class CControl {
 
@@ -44,6 +49,8 @@ class CControl {
         void stop(void);
 
 
+
+
         /**
             Thread execution method. Whenever the execution of the thread (robot)
             is called, this method is raised. In this case threadBody calls a
@@ -62,15 +69,64 @@ class CControl {
         */
         void main(void);
 
+        /**
+            Thread-safe copy of the current occupancy grid (for the planner).
+        */
+        CMapGrid getMapSnapshot();
+
+        /**
+            Thread-safe copy of the latest odometry pose.
+            @return false if no odometry has been received yet
+        */
+        bool getPose(CPose &pose);
+
+        /**
+            Replaces the path the robot follows. Waypoints are in world
+            coordinates [m], ordered from the robot to the goal. An empty
+            path stops the robot.
+        */
+        void setPath(const std::vector<CPoint> &waypoints);
+
 
     private:
         bool quit;        // Flag of quit request
         CMapGrid &map;    // map used during exploration
         std::mutex mtx;         // mutex to lock the quit variable
+        std::mutex mapMutex;    // guards map between control and exploration threads
+        std::mutex poseMutex;   // guards latestPose
+        CPose latestPose;
+        bool hasPose = false;
+
+        std::mutex pathMutex;   // guards path and nextWaypoint
+        std::vector<CPoint> path;
+        size_t nextWaypoint = 0;
+
+        std::vector<CPoint> trajectory;  // driven path, used by the control thread only
         CRobotClient robot;
         CLaserSensorConfiguration lacfg;
 
+        /**
+            Fuses one laser scan into the occupancy grid (Bayes update with
+            the laser sensor model from the mapping lecture).
+        */
+        void updateMap(const CPose &pose, const CLaserScan &scan);
 
+        /**
+            Drives the robot along the path: passes the next waypoint to SND
+            and moves on to the following one once the robot is close enough.
+        */
+        void followPath(const CPose &pose, SNDNavigation &snd);
+
+        /**
+            Remembers where the robot has driven (one point per map cell).
+        */
+        void recordTrajectory(const CPose &pose);
+
+        /**
+            Draws the driven trajectory (blue) and the remaining planned
+            path from the robot to the goal (red).
+        */
+        void drawPaths(CCanvas &canvas, const CPose &pose);
 
 };
 

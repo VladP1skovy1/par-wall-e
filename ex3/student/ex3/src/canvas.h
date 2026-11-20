@@ -57,6 +57,7 @@ class CCanvas : public Gtk::DrawingArea {
   void draw(CMapGrid& grid);
   void drawPixel(int x, int y, Color color);
   void drawLine(int x1, int y1, int x2, int y2, Color color); 
+  void clearLines();
   void redraw();
   void stop();
 

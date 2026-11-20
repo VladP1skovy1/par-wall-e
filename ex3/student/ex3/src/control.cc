@@ -13,41 +13,56 @@
 #include "imr-h/logging.h"
 #include "imr-h/imr_exceptions.h"
 #include "snd.h"
+#include "occupancy_grid_updater.h"
+
+
+enum CellStates {
+    OCCUPIED,
+    UNDEFINED,
+    EMPTY,
+};
 
 
 using namespace imr;
+
+namespace {
+    constexpr double WAYPOINT_REACHED_DISTANCE = 0.15;
+
+    double distance(const CPose &pose, const CPoint &point) {
+        return std::hypot(point.x - pose.x, point.y - pose.y);
+    }
+
+    double direction(const CPoint &from, const CPoint &to) {
+        return std::atan2(to.y - from.y, to.x - from.x);
+    }
+} // namespace
 
 
 /// ----------------------------------------------------------------------------
 /// Class CControl
 
 /// ----------------------------------------------------------------------------
-CControl::CControl(CMapGrid &map) : quit(false), map(map)
-{
+CControl::CControl(CMapGrid &map) : quit(false), map(map) {
 }
 
 /// ----------------------------------------------------------------------------
-CControl::~CControl()
-{
+CControl::~CControl() {
     stop();
 }
 
 /// ----------------------------------------------------------------------------
-void CControl::stop(void)
-{
+void CControl::stop(void) {
     std::lock_guard<std::mutex> lk(mtx);
     quit = true;
 }
 
 /// - public method ---------------------------------------------------------
-void CControl::main(void)
-{
+void CControl::main(void) {
     CRobotClientConfiguration cfg;
     cfg.waitForInitialization = true;
     robot.enableRequestResponseServices();
     //robot.setAsyncMode();
-    if (!robot.initialize(&cfg))
-    {
+    if (!robot.initialize(&cfg)) {
         std::cerr << "Failed to initialize robot!" << std::endl;
         return;
     }
@@ -62,10 +77,10 @@ void CControl::main(void)
     std::cout << "Count " << lacfg.scanSampleCount << std::endl;
     std::cout << "Frequency " << lacfg.frequency << std::endl;
 
-  imr::CCanvas &canvas = imr::CCanvas::getInstance();
-  
-  // draw a map
-  canvas.draw(map);
+    imr::CCanvas &canvas = imr::CCanvas::getInstance();
+
+    // draw a map
+    canvas.draw(map);
 
 
     bool q = quit;
@@ -73,34 +88,35 @@ void CControl::main(void)
     CPose pose;
     CLaserScan scan;
     SNDNavigation snd(robot);
-    
-    // TODO: update map, retrieve nearest goal from planner, set goal to snd, check proximity to goal
 
-    while (!q)
-    {
+
+    while (!q) {
         bool fresh = false;
-        if (robot.isFresh(ROBOT_DATA_ODOMETRY))
-        {
-            if (robot.getOdometry(pose))
-            {
+        if (robot.isFresh(ROBOT_DATA_ODOMETRY)) {
+            if (robot.getOdometry(pose)) {
+                {
+                    std::lock_guard<std::mutex> lock(poseMutex);
+                    latestPose = pose;
+                    hasPose = true;
+                }
                 std::cout << "odometry: [" << pose.x << ", " << pose.y << ", " << pose.heading << "]" << std::endl;
-                canvas.drawPixel(map.getX(pose.x),map.getY(pose.y),Color::Blue);
+                recordTrajectory(pose);
             }
             fresh = true;
         }
-        if (robot.isFresh(ROBOT_DATA_LASER))
-        {
-            if (robot.getLaserSensorData(scan))
-            {
+        if (robot.isFresh(ROBOT_DATA_LASER)) {
+            if (robot.getLaserSensorData(scan)) {
                 std::cout << "scan " << scan.range.size() << std::endl;
+                updateMap(pose, scan);
+                canvas.draw(map);
             }
             fresh = true;
 
-            snd.GoTo(1,1,3.14/2,true);
+            followPath(pose, snd);
+            drawPaths(canvas, pose);
             canvas.redraw();
         }
-        if (!fresh)
-        {
+        if (!fresh) {
             usleep(100000);
         }
 
@@ -109,4 +125,80 @@ void CControl::main(void)
     }
 }
 
-/* end of robot.cc */
+
+bool CControl::getPose(CPose &pose) {
+    std::lock_guard<std::mutex> lock(poseMutex);
+    if (!hasPose) return false;
+    pose = latestPose;
+    return true;
+}
+
+void CControl::setPath(const std::vector<CPoint> &waypoints) {
+    std::lock_guard<std::mutex> lock(pathMutex);
+    path = waypoints;
+    nextWaypoint = path.size() > 1 ? 1 : 0;
+}
+
+void CControl::followPath(const CPose &pose, SNDNavigation &snd) {
+    CPoint target;
+    double targetHeading;
+    bool isFinalWaypoint;
+    {
+        std::lock_guard<std::mutex> lock(pathMutex);
+        while (nextWaypoint < path.size() && distance(pose, path[nextWaypoint]) < WAYPOINT_REACHED_DISTANCE) {
+            ++nextWaypoint;
+        }
+        if (nextWaypoint >= path.size()) {
+            robot.setVelocities(0.0, 0.0);
+            return;
+        }
+
+        target = path[nextWaypoint];
+        isFinalWaypoint = nextWaypoint + 1 == path.size();
+
+        targetHeading = isFinalWaypoint
+                            ? (nextWaypoint > 0 ? direction(path[nextWaypoint - 1], target) : pose.heading)
+                            : direction(target, path[nextWaypoint + 1]);
+    }
+    snd.GoTo(target.x, target.y, targetHeading, isFinalWaypoint);
+}
+
+void CControl::recordTrajectory(const CPose &pose) {
+    const double cellSize = map.getPosX(1) - map.getPosX(0);
+    const CPoint position(pose.x, pose.y);
+    if (trajectory.empty() || std::hypot(position.x - trajectory.back().x,
+                                         position.y - trajectory.back().y) >= cellSize) {
+        trajectory.push_back(position);
+    }
+}
+
+void CControl::drawPaths(CCanvas &canvas, const CPose &pose) {
+    const double cellSize = map.getPosX(1) - map.getPosX(0);
+    auto drawSegment = [&](const CPoint &from, const CPoint &to, Color color) {
+        canvas.drawLine(static_cast<int>(from.x / cellSize), static_cast<int>(from.y / cellSize),
+                        static_cast<int>(to.x / cellSize), static_cast<int>(to.y / cellSize), color);
+    };
+
+    canvas.clearLines();
+
+    for (size_t i = 1; i < trajectory.size(); ++i) {
+        drawSegment(trajectory[i - 1], trajectory[i], Color::Blue);
+    }
+
+    std::lock_guard<std::mutex> lock(pathMutex);
+    CPoint previous(pose.x, pose.y);
+    for (size_t i = nextWaypoint; i < path.size(); ++i) {
+        drawSegment(previous, path[i], Color::Red);
+        previous = path[i];
+    }
+}
+
+CMapGrid CControl::getMapSnapshot() {
+    std::lock_guard<std::mutex> lock(mapMutex);
+    return map;
+}
+
+void CControl::updateMap(const CPose &pose, const CLaserScan &scan) {
+    std::lock_guard<std::mutex> lock(mapMutex);
+    COccupancyGridUpdater(map, lacfg).integrateScan(pose, scan);
+}

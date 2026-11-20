@@ -146,7 +146,8 @@ bool CCanvas::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
         cr->set_source_rgb(color[int(val)].r, color[int(val)].g,
                            color[int(val)].b);
       }
-      cr->rectangle(x * CELL_SIZE, y * CELL_SIZE, CELL_SIZE, CELL_SIZE);
+      // Map y grows upwards (world frame), screen y grows downwards
+      cr->rectangle(x * CELL_SIZE, (height - 1 - y) * CELL_SIZE, CELL_SIZE, CELL_SIZE);
       cr->fill();
     }
   }
@@ -173,8 +174,8 @@ bool CCanvas::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
   cr->set_line_width(4);
   for(CLine l:lines) {
     cr->set_source_rgb(color[l.color].r, color[l.color].g, color[l.color].b);
-    cr->move_to((l.x1+0.5) * CELL_SIZE, (l.y1+0.5) * CELL_SIZE);
-    cr->line_to( (l.x2+0.5) * CELL_SIZE, (l.y2+0.5) * CELL_SIZE);
+    cr->move_to((l.x1+0.5) * CELL_SIZE, (height - 1 - l.y1 + 0.5) * CELL_SIZE);
+    cr->line_to((l.x2+0.5) * CELL_SIZE, (height - 1 - l.y2 + 0.5) * CELL_SIZE);
     cr->stroke();
   }
   cr->restore();
@@ -187,8 +188,14 @@ void CCanvas::drawPixel(int x, int y, Color color) {
 }
 
 void CCanvas::drawLine(int x1, int y1, int x2, int y2, Color color) {
+  std::lock_guard<std::mutex> lk(mtx);
   lines.push_back(CLine(x1,y1,x2,y2,color));
-} 
+}
+
+void CCanvas::clearLines() {
+  std::lock_guard<std::mutex> lk(mtx);
+  lines.clear();
+}
 
 
 void CCanvas::redraw() {
