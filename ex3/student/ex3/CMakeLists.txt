@@ -1,7 +1,7 @@
-cmake_minimum_required(VERSION 2.8 FATAL_ERROR)
+cmake_minimum_required(VERSION 3.5 FATAL_ERROR)
 project(explorer)
 set(CMAKE_BUILD_TYPE RELWITHDEBINFO)
-add_compile_options(-std=c++11)
+add_compile_options(-std=c++17)
 
 
 find_package(PkgConfig)
@@ -22,18 +22,19 @@ link_directories(${CMAKE_SOURCE_DIR}/../../build/interface)
 include_directories(src)
 
 add_executable(ex3
-    main.cc
-    src/snd.cc
-    src/gap_and_valley.cc
-    src/exploration.cc
-    src/control.cc
-    src/canvas.cc
-    src/map_grid.cc
-    src/planner.cc
-    src/point.cc
-    src/window.cc
+        main.cc
+        src/snd.cc
+        src/gap_and_valley.cc
+        src/exploration.cc
+        src/control.cc
+        src/canvas.cc
+        src/map_grid.cc
+        src/planner.cc
+        src/point.cc
+        src/window.cc
+        src/frontier_detector.cc
+        src/occupancy_grid_updater.cc
 )
-
 target_link_libraries(ex3
   ${IGNITION-TRANSPORT_LIBRARIES}
   robot_client
