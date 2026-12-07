@@ -56,7 +56,8 @@ class CCanvas : public Gtk::DrawingArea {
   bool on_draw(const Cairo::RefPtr<Cairo::Context>& cr) override;
   void draw(CMapGrid& grid);
   void drawPixel(int x, int y, Color color);
-  void drawLine(int x1, int y1, int x2, int y2, Color color); 
+  void drawLine(int x1, int y1, int x2, int y2, Color color);
+  void drawCross(int x, int y, Color color, int halfSize = 3);
   void clearLines();
   void redraw();
   void stop();

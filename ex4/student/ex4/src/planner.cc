@@ -76,7 +76,7 @@ bool CPlanner::bresenham(int x0, int y0, int x1, int y1) {
 }
 
 void CPlanner::setMap(CMapGrid &new_map, int robot_radius) {
-    map = std::make_unique<CMapGrid>(new_map);
+    map.reset(new CMapGrid(new_map));
     inflateMap(robot_radius);
 }
 
@@ -109,7 +109,7 @@ void CPlanner::inflateMap(int radius) {
 }
 
 CPlanner::SearchResult CPlanner::search(std::pair<int, int> start,
-                                        std::optional<std::pair<int, int> > finish) {
+                                        const std::pair<int, int> *finish) {
     const int width = map->getWidth();
     const int height = map->getHeight();
     auto index = [width](int x, int y) { return y * width + x; };
@@ -125,13 +125,15 @@ CPlanner::SearchResult CPlanner::search(std::pair<int, int> start,
     open.emplace(0, index(start.first, start.second));
 
     while (!open.empty()) {
-        const auto [cost, cell] = open.top();
+        const QueueEntry top = open.top();
+        const int cost = top.first;
+        const int cell = top.second;
         open.pop();
         if (cost > result.cost[cell]) continue;
 
         const int x = cell % width;
         const int y = cell / width;
-        if (finish && x == finish->first && y == finish->second) break;
+        if (finish != nullptr && x == finish->first && y == finish->second) break;
 
         for (int dy = -1; dy <= 1; dy++) {
             for (int dx = -1; dx <= 1; dx++) {
@@ -153,11 +155,14 @@ CPlanner::SearchResult CPlanner::search(std::pair<int, int> start,
     return result;
 }
 
-std::optional<std::pair<int, int> > CPlanner::nearestFreeCell(int x, int y) {
+bool CPlanner::nearestFreeCell(int x, int y, std::pair<int, int> &freeCellOut) {
     const int width = map->getWidth();
     const int height = map->getHeight();
-    if (x < 0 || x >= width || y < 0 || y >= height) return std::nullopt;
-    if (!blocked(x, y)) return std::make_pair(x, y);
+    if (x < 0 || x >= width || y < 0 || y >= height) return false;
+    if (!blocked(x, y)) {
+        freeCellOut = std::make_pair(x, y);
+        return true;
+    }
 
     // Breadth-first search outwards until a free cell is found
     std::vector<bool> visited(width * height, false);
@@ -166,9 +171,14 @@ std::optional<std::pair<int, int> > CPlanner::nearestFreeCell(int x, int y) {
     visited[y * width + x] = true;
 
     while (!open.empty()) {
-        const auto [cx, cy] = open.front();
+        const std::pair<int, int> current = open.front();
+        const int cx = current.first;
+        const int cy = current.second;
         open.pop();
-        if (!blocked(cx, cy)) return std::make_pair(cx, cy);
+        if (!blocked(cx, cy)) {
+            freeCellOut = std::make_pair(cx, cy);
+            return true;
+        }
 
         for (int dy = -1; dy <= 1; dy++) {
             for (int dx = -1; dx <= 1; dx++) {
@@ -180,13 +190,13 @@ std::optional<std::pair<int, int> > CPlanner::nearestFreeCell(int x, int y) {
             }
         }
     }
-    return std::nullopt;
+    return false;
 }
 
 std::vector<int> CPlanner::costsFrom(int x, int y) {
-    const std::optional<std::pair<int, int> > start = nearestFreeCell(x, y);
-    if (!start) return std::vector<int>(map->getWidth() * map->getHeight(), UNREACHABLE);
-    return search(*start, std::nullopt).cost;
+    std::pair<int, int> start;
+    if (!nearestFreeCell(x, y, start)) return std::vector<int>(map->getWidth() * map->getHeight(), UNREACHABLE);
+    return search(start, nullptr).cost;
 }
 
 RobotPath CPlanner::dijkstra(std::pair<int, int> start, std::pair<int, int> finish) {
@@ -194,12 +204,12 @@ RobotPath CPlanner::dijkstra(std::pair<int, int> start, std::pair<int, int> fini
     const int height = map->getHeight();
     RobotPath path;
 
-    const std::optional<std::pair<int, int> > freeStart = nearestFreeCell(start.first, start.second);
-    if (!freeStart) return path;
+    std::pair<int, int> freeStart;
+    if (!nearestFreeCell(start.first, start.second, freeStart)) return path;
     if (finish.first < 0 || finish.first >= width || finish.second < 0 || finish.second >= height) return path;
     if (blocked(finish.first, finish.second)) return path;
 
-    const SearchResult result = search(*freeStart, finish);
+    const SearchResult result = search(freeStart, &finish);
     int cell = finish.second * width + finish.first;
     if (result.cost[cell] == UNREACHABLE) return path;
 

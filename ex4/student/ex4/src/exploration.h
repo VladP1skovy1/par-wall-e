@@ -8,7 +8,6 @@
 #define __EXPLORATION_H__
 
 #include <mutex>
-#include <optional>
 #include <vector>
 
 // #include "robot_types.h"
@@ -27,9 +26,9 @@
 
 namespace imr {
 
-// Obstacle inflation radius in cells (map is 0.05 m/cell -> 5 cells = 0.25 m).
-// Should be >= robot radius + a small safety margin; tune for your robot.
-constexpr int ROBOT_RADIUS_CELLS = 5;
+// Obstacle inflation radius in cells (map is 0.05 m/cell -> 6 cells = 0.30 m).
+// Should be >= robot radius (0.178 m) + safety margin so smoothed paths clear corners.
+constexpr int ROBOT_RADIUS_CELLS = 6;
 
 
 
@@ -69,19 +68,29 @@ class CExploration  {
         std::mutex mtx;                // mutex for quit flag
         CPlanner planner;          // holds the inflated planning map
 
+        void runSearching(const CPose &robotPose);
+        void runApproaching(const CPose &robotPose);
+
+        bool findApproachPath(const CPoint &cylinderPos,
+                              const CPoint &goalPos,
+                              const CPose &robotPose,
+                              CPoint &stagingOut,
+                              std::vector<CPoint> &pathOut);
+
         /**
             Picks the frontier with the shortest path from the robot over the
             inflated map. Frontiers with no path are skipped.
-            @return nothing if no frontier is reachable
+            @return false if no frontier is reachable
         */
-        std::optional<CFrontier> pickNearestFrontier(const std::vector<CFrontier> &frontiers,
-                                                     const CPose &robotPose);
+        bool pickNearestFrontier(const std::vector<CFrontier> &frontiers,
+                                 const CPose &robotPose,
+                                 CFrontier &nearestOut);
 
         /**
-            Plans a smoothed path from the robot to the frontier.
+            Plans a smoothed path from the robot to the target cell.
             @return waypoints in world coordinates, robot first; empty if no path
         */
-        std::vector<CPoint> planPathTo(const CFrontier &frontier, const CPose &robotPose);
+        std::vector<CPoint> planPathToCell(int targetX, int targetY, const CPose &robotPose);
 
         std::pair<int, int> robotCell(const CPose &robotPose);
 };

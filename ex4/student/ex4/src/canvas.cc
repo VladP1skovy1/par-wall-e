@@ -184,12 +184,21 @@ bool CCanvas::on_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
 
 void CCanvas::drawPixel(int x, int y, Color color) {
   std::lock_guard<std::mutex> lk(mtx);
+  if (grid == 0 || x < 0 || x >= width || y < 0 || y >= height) {
+    return;
+  }
   grid[y * width + x] = color;
 }
 
 void CCanvas::drawLine(int x1, int y1, int x2, int y2, Color color) {
   std::lock_guard<std::mutex> lk(mtx);
   lines.push_back(CLine(x1,y1,x2,y2,color));
+}
+
+void CCanvas::drawCross(int x, int y, Color color, int halfSize) {
+  std::lock_guard<std::mutex> lk(mtx);
+  lines.push_back(CLine(x - halfSize, y, x + halfSize, y, color));
+  lines.push_back(CLine(x, y - halfSize, x, y + halfSize, color));
 }
 
 void CCanvas::clearLines() {

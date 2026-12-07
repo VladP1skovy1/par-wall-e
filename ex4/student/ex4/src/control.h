@@ -12,6 +12,8 @@
 
 #include "map_grid.h"
 #include "point.h"
+#include "task_state.h"
+#include "cylinder_detector.h"
 #include "robot_client/robot_client.h"
 
 class SNDNavigation;
@@ -35,7 +37,7 @@ class CControl {
             Constructor. Initialze all sensors and drivers. After initialization
             the variables are checked, if everything was successful.
         */
-        CControl(CMapGrid &map);
+        CControl(CMapGrid &map, const CPoint &goal = CPoint(DEFAULT_GOAL_X, DEFAULT_GOAL_Y));
 
         /**
             Destructor.
@@ -87,6 +89,23 @@ class CControl {
         */
         void setPath(const std::vector<CPoint> &waypoints);
 
+        const CPoint &getGoal() const;
+
+        TaskState getTaskState();
+        void setTaskState(TaskState state);
+        void setSearchRotation(bool enabled);
+
+        /**
+            Thread-safe copy of the confirmed cylinder center in world (odometry) coordinates.
+            @return false if the cylinder has not been confirmed yet
+        */
+        bool getCylinderPosition(CPoint &pos);
+        bool getCylinderStatus(CPoint &pos, bool &visibleNow, int &missedScans);
+
+        void setStagingPoint(const CPoint &point);
+        void clearStagingPoint();
+        bool getStagingPoint(CPoint &point);
+
 
     private:
         bool quit;        // Flag of quit request
@@ -101,6 +120,23 @@ class CControl {
         std::vector<CPoint> path;
         size_t nextWaypoint = 0;
 
+        const CPoint goal;
+        std::mutex stateMutex;
+        TaskState taskState = TaskState::SEARCHING;
+        bool searchRotation = false;
+
+        CCylinderDetector cylinderDetector;
+        CCylinderTracker cylinderTracker;
+        std::mutex cylinderMutex;
+        CPoint latestCylinder;
+        bool hasCylinder = false;
+        bool cylinderVisibleNow = false;
+        int cylinderMissedScans = 0;
+
+        std::mutex stagingMutex;
+        CPoint stagingPoint;
+        bool hasStagingPoint = false;
+
         std::vector<CPoint> trajectory;  // driven path, used by the control thread only
         CRobotClient robot;
         CLaserSensorConfiguration lacfg;
@@ -112,10 +148,33 @@ class CControl {
         void updateMap(const CPose &pose, const CLaserScan &scan);
 
         /**
+            Detects and tracks the target cylinder in the latest laser scan.
+        */
+        void updateCylinderDetection(const CPose &pose, const CLaserScan &scan);
+
+        /**
+            Executes motion control according to the current TaskState.
+        */
+        void executeStateBehavior(const CPose &pose, SNDNavigation &snd);
+
+        /**
+            Rotates the robot in place toward the cylinder->goal push direction
+            once it has arrived at the staging point.
+        */
+        void alignAtStaging(const CPose &pose, const CPoint &cylinderPos);
+
+        /**
+            Closed-loop controller that pushes the cylinder toward the goal
+            using live laser-detected cylinder observations.
+        */
+        void pushControl(const CPose &pose);
+
+        /**
             Drives the robot along the path: passes the next waypoint to SND
             and moves on to the following one once the robot is close enough.
+            @return true if a waypoint was actively pursued
         */
-        void followPath(const CPose &pose, SNDNavigation &snd);
+        bool followPath(const CPose &pose, SNDNavigation &snd);
 
         /**
             Remembers where the robot has driven (one point per map cell).

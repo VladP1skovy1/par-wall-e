@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <optional>
 
 using namespace imr;
 
@@ -25,11 +24,15 @@ namespace {
 
     bool isValidRange(double range) { return std::isfinite(range) && range > MIN_VALID_RANGE; }
 
+    double clampValue(double value, double low, double high) {
+        return std::max(low, std::min(value, high));
+    }
+
     double bayesUpdate(double priorOccupancy, double likelihood) {
         const double occupiedWeight = likelihood * priorOccupancy;
         const double freeWeight = (1.0 - likelihood) * (1.0 - priorOccupancy);
         const double posterior = occupiedWeight / (occupiedWeight + freeWeight);
-        return std::clamp(posterior, MIN_OCCUPANCY, MAX_OCCUPANCY);
+        return clampValue(posterior, MIN_OCCUPANCY, MAX_OCCUPANCY);
     }
 }
 
@@ -59,7 +62,7 @@ struct COccupancyGridUpdater::LaserBeam {
     double measurementLikelihood(double cellDistance) const {
         const double likelihood =
                 (1.0 + obstacleEvidence(cellDistance) - freeSpaceEvidence(cellDistance)) / 2.0;
-        return std::clamp(likelihood, MIN_LIKELIHOOD, MAX_LIKELIHOOD);
+        return clampValue(likelihood, MIN_LIKELIHOOD, MAX_LIKELIHOOD);
     }
 };
 
@@ -90,11 +93,9 @@ void COccupancyGridUpdater::integrateBeam(const LaserBeam &beam) {
     const double traceLength = std::min(beam.range + HIT_BAND_HALF_WIDTH, beam.maxRange);
     const double stepLength = size / 2.0;
 
-    auto toGridCell = [&](const WorldPoint &point) -> std::optional<GridCell> {
-        if (point.x < 0.0 || point.y < 0.0) return std::nullopt;
-        const GridCell cell{static_cast<int>(point.x / size), static_cast<int>(point.y / size)};
-        if (cell.x >= map.getWidth() || cell.y >= map.getHeight()) return std::nullopt;
-        return cell;
+    auto toGridCell = [&](const WorldPoint &point, GridCell &cell) -> bool {
+        cell = GridCell{map.worldToCellX(point.x), map.worldToCellY(point.y)};
+        return map.isInside(cell.x, cell.y);
     };
 
     auto distanceToCellCenter = [&](const GridCell &cell) {
@@ -103,16 +104,18 @@ void COccupancyGridUpdater::integrateBeam(const LaserBeam &beam) {
         return std::hypot(centerX - beam.origin.x, centerY - beam.origin.y);
     };
 
-    std::optional<GridCell> previousCell;
+    bool hasPreviousCell = false;
+    GridCell previousCell{0, 0};
     for (double distance = 0.0; distance <= traceLength; distance += stepLength) {
-        const std::optional<GridCell> cell = toGridCell(beam.pointAt(distance));
-        if (!cell) break;
-        if (cell == previousCell) continue;
+        GridCell cell{0, 0};
+        if (!toGridCell(beam.pointAt(distance), cell)) break;
+        if (hasPreviousCell && cell == previousCell) continue;
         previousCell = cell;
+        hasPreviousCell = true;
 
-        const double likelihood = beam.measurementLikelihood(distanceToCellCenter(*cell));
-        const double prior = map.getCell(cell->x, cell->y);
-        map.setCell(cell->x, cell->y, bayesUpdate(prior, likelihood));
+        const double likelihood = beam.measurementLikelihood(distanceToCellCenter(cell));
+        const double prior = map.getCell(cell.x, cell.y);
+        map.setCell(cell.x, cell.y, bayesUpdate(prior, likelihood));
     }
 }
 
@@ -125,6 +128,6 @@ COccupancyGridUpdater::WorldPoint COccupancyGridUpdater::laserPositionInWorld(co
     };
 }
 
-double COccupancyGridUpdater::cellSize() const { return map.getPosX(1) - map.getPosX(0); }
+double COccupancyGridUpdater::cellSize() const { return map.getCellSize(); }
 
 

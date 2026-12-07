@@ -35,9 +35,13 @@ namespace imr {
         /**
             Simple constructor. Creates map grid with parameters given in the config
 
-            @param cfg  Map configuration (width, height, cell size)
+            @param width    Grid width in cells
+            @param height   Grid height in cells
+            @param cellSize Cell side length [m]
+            @param originX  World X coordinate of cell (0, 0) lower-left corner [m]
+            @param originY  World Y coordinate of cell (0, 0) lower-left corner [m]
         */
-        CMapGrid(int width, int height, double cellSize);
+        CMapGrid(int width, int height, double cellSize, double originX = 0.0, double originY = 0.0);
 
         /**
             Contructor, loads map from file where '.' denotes floor while other
@@ -139,6 +143,21 @@ namespace imr {
         double getPosY(int y);
 
         /**
+            Convert world coordinates [m] to grid cell indices (without bounds assertion).
+        */
+        int worldToCellX(double x) const;
+        int worldToCellY(double y) const;
+
+        /**
+            @return true if cell [x, y] lies inside the grid
+        */
+        bool isInside(int x, int y) const;
+
+        double getCellSize() const;
+        double getOriginX() const;
+        double getOriginY() const;
+
+        /**
             Update probability of each cell on the line from robot's position
             to the end point determined by a laser scanner. Needs to be modified by students
 
@@ -160,6 +179,8 @@ namespace imr {
         int height; // height of the grid
         int width; // width of the grid
         double cellSize; // corresponding size of the cell (in meters)
+        double originX; // world X coordinate of cell (0, 0) corner [m]
+        double originY; // world Y coordinate of cell (0, 0) corner [m]
         double *data; // data array
 
         /**

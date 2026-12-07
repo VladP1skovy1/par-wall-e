@@ -21,8 +21,8 @@ const double CMapGrid::WALL = 1;
 const double CMapGrid::EMPTY = 0;
 const double CMapGrid::OCCUPIED = 1;
 
-CMapGrid::CMapGrid(int width, int height, double cellSize)
-    : height(height), width(width), cellSize(cellSize) {
+CMapGrid::CMapGrid(int width, int height, double cellSize, double originX, double originY)
+    : height(height), width(width), cellSize(cellSize), originX(originX), originY(originY) {
   data = new double[height * width];
   for (long int i = 0; i < height * width; i++) {
     data[i] = UNKNOWN;
@@ -30,7 +30,11 @@ CMapGrid::CMapGrid(int width, int height, double cellSize)
 };
 
 CMapGrid::CMapGrid(const CMapGrid &other)
-    : height(other.height), width(other.width), cellSize(other.cellSize) {
+    : height(other.height),
+      width(other.width),
+      cellSize(other.cellSize),
+      originX(other.originX),
+      originY(other.originY) {
   data = new double[height * width];
   std::copy(other.data, other.data + (width * height), data);
 }
@@ -44,11 +48,14 @@ CMapGrid &CMapGrid::operator=(const CMapGrid &other) {
     height = other.height;
     width = other.width;
     cellSize = other.cellSize;
+    originX = other.originX;
+    originY = other.originY;
   }
   return *this;
 }
 
-CMapGrid::CMapGrid(std::string name) : height(0), width(0), cellSize(1.0), data(nullptr) {
+CMapGrid::CMapGrid(std::string name)
+    : height(0), width(0), cellSize(1.0), originX(0.0), originY(0.0), data(nullptr) {
   std::ifstream infile(name.c_str(), std::ios_base::in);
   std::string line;
   int i = 0;
@@ -159,24 +166,40 @@ int CMapGrid::getHeight() { return height; };
 
 int CMapGrid::getWidth() { return width; };
 
+int CMapGrid::worldToCellX(double x) const {
+  return static_cast<int>(std::floor((x - originX) / cellSize));
+}
+
+int CMapGrid::worldToCellY(double y) const {
+  return static_cast<int>(std::floor((y - originY) / cellSize));
+}
+
+bool CMapGrid::isInside(int x, int y) const {
+  return x >= 0 && x < width && y >= 0 && y < height;
+}
+
+double CMapGrid::getCellSize() const { return cellSize; }
+
+double CMapGrid::getOriginX() const { return originX; }
+
+double CMapGrid::getOriginY() const { return originY; }
+
 int CMapGrid::getX(double x) {
-  int xx = x / cellSize;
+  int xx = worldToCellX(x);
   assert_argument(xx >= 0 && xx < width, "X out of range");
   return xx;
 }
 
 int CMapGrid::getY(double y) {
-  int yy = y / cellSize;
-  //int yy = (height - 1 - ((int)(y / cellSize)));
+  int yy = worldToCellY(y);
   assert_argument(yy >= 0 && yy < height, "Y out of range!");
   return yy;
 }
 
-double CMapGrid::getPosX(int x) { return (double)x * cellSize; }
+double CMapGrid::getPosX(int x) { return originX + static_cast<double>(x) * cellSize; }
 
 double CMapGrid::getPosY(int y) {
-  return (double) y * cellSize;
-  //return (double)(height - 1 - y) * cellSize;
+  return originY + static_cast<double>(y) * cellSize;
 }
 
 void CMapGrid::copyTo(double *grid) {

@@ -9,7 +9,6 @@
 
 #include <limits>
 #include <memory>
-#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -46,13 +45,13 @@ class CPlanner {
             std::vector<int> cost;    // UNREACHABLE if not reached
             std::vector<int> parent;  // -1 for start / not reached
         };
-        SearchResult search(std::pair<int, int> start, std::optional<std::pair<int, int> > finish);
+        SearchResult search(std::pair<int, int> start, const std::pair<int, int> *finish = nullptr);
 
         /**
             The robot's own cell can end up inside inflated obstacles when it
             drives close to a wall. Search then starts from the nearest free cell.
         */
-        std::optional<std::pair<int, int> > nearestFreeCell(int x, int y);
+        bool nearestFreeCell(int x, int y, std::pair<int, int> &freeCellOut);
 
         /**
             Removes intermediate points that are in direct line of sight.
