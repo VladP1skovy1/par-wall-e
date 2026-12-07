@@ -4,7 +4,7 @@ cd build/
 cmake ..
 make
 cd ..
-gazebo gazebo/worlds/par_lab3.xml 
+gazebo gazebo/worlds/par_lab_valec.world 
 
 Do adresáře student/ex3/src zkopírujte soubor planner.cc z ex2.
 
