@@ -96,6 +96,8 @@ class CControl {
         std::mutex poseMutex;   // guards latestPose
         CPose latestPose;
         bool hasPose = false;
+        double offsetX = 0.0;
+        double offsetY = 0.0;
 
         std::mutex pathMutex;   // guards path and nextWaypoint
         std::vector<CPoint> path;

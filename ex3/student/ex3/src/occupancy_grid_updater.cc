@@ -8,7 +8,8 @@ using namespace imr;
 
 namespace {
     constexpr double HIT_BAND_HALF_WIDTH = 0.1;
-    constexpr double MIN_VALID_RANGE = 0.02;
+    constexpr double MIN_VALID_RANGE = 0.20;
+    constexpr double DEFAULT_MAX_RANGE = 10.0;
     constexpr double MIN_LIKELIHOOD = 0.05;
     constexpr double MAX_LIKELIHOOD = 0.95;
     constexpr double MIN_OCCUPANCY = 0.01;
@@ -22,8 +23,6 @@ namespace {
     };
 
     double square(double value) { return value * value; }
-
-    bool isValidRange(double range) { return std::isfinite(range) && range > MIN_VALID_RANGE; }
 
     double bayesUpdate(double priorOccupancy, double likelihood) {
         const double occupiedWeight = likelihood * priorOccupancy;
@@ -69,17 +68,27 @@ COccupancyGridUpdater::COccupancyGridUpdater(CMapGrid &map, const CLaserSensorCo
 
 void COccupancyGridUpdater::integrateScan(const CPose &robotPose, const CLaserScan &scan) {
     const WorldPoint laserPosition = laserPositionInWorld(robotPose);
+    const double maxRange = laser.maxRange > 0.0 ? laser.maxRange : DEFAULT_MAX_RANGE;
     const int beamCount = std::min<int>(scan.range.size(), laser.scanSampleCount);
 
     for (int beamIndex = 0; beamIndex < beamCount; ++beamIndex) {
         const double measuredRange = scan.range[beamIndex];
-        if (!isValidRange(measuredRange)) continue;
+        if (!std::isfinite(measuredRange)) continue;
+
+        double effectiveRange = measuredRange;
+        if (measuredRange == 0.0) {
+            // SICK LMS1xx reports 0.0 for out-of-range beams; clear free space up to maxRange.
+            effectiveRange = maxRange;
+        } else if (measuredRange < MIN_VALID_RANGE) {
+            // Ignore SICK error codes (0.001..0.015 m) and hits inside the robot footprint.
+            continue;
+        }
 
         const LaserBeam beam{
             laserPosition,
             robotPose.heading + laser.minAngle + beamIndex * laser.angularResolution,
-            std::min(measuredRange, laser.maxRange),
-            laser.maxRange,
+            std::min(effectiveRange, maxRange),
+            maxRange,
         };
         integrateBeam(beam);
     }

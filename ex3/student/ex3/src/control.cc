@@ -69,6 +69,10 @@ void CControl::main(void) {
     std::cerr << "Robot initialized." << std::endl;
 
     bool res = robot.getLaserSensorConfiguration(lacfg);
+    if (lacfg.maxRange <= 0.0) {
+        // SICK LMS1xx driver reports maxRange = -1; use same fallback as SNDNavigation
+        lacfg.maxRange = 10.0;
+    }
 
     std::cout << "Res " << res << std::endl;
     std::cout << "Range " << lacfg.maxRange << std::endl;
@@ -85,7 +89,7 @@ void CControl::main(void) {
 
     bool q = quit;
 
-    CPose pose;
+    CPose pose{0.0, 0.0, 0.0};
     CLaserScan scan;
     SNDNavigation snd(robot);
 
@@ -94,6 +98,13 @@ void CControl::main(void) {
         bool fresh = false;
         if (robot.isFresh(ROBOT_DATA_ODOMETRY)) {
             if (robot.getOdometry(pose)) {
+                if (!hasPose) {
+                    const double cellSize = map.getPosX(1) - map.getPosX(0);
+                    offsetX = (map.getWidth() * cellSize) / 2.0 - pose.x;
+                    offsetY = (map.getHeight() * cellSize) / 2.0 - pose.y;
+                }
+                pose.x += offsetX;
+                pose.y += offsetY;
                 {
                     std::lock_guard<std::mutex> lock(poseMutex);
                     latestPose = pose;
@@ -105,16 +116,18 @@ void CControl::main(void) {
             fresh = true;
         }
         if (robot.isFresh(ROBOT_DATA_LASER)) {
-            if (robot.getLaserSensorData(scan)) {
+            if (robot.getLaserSensorData(scan) && hasPose) {
                 std::cout << "scan " << scan.range.size() << std::endl;
                 updateMap(pose, scan);
                 canvas.draw(map);
             }
             fresh = true;
 
-            followPath(pose, snd);
-            drawPaths(canvas, pose);
-            canvas.redraw();
+            if (hasPose) {
+                followPath(pose, snd);
+                drawPaths(canvas, pose);
+                canvas.redraw();
+            }
         }
         if (!fresh) {
             usleep(100000);
@@ -160,7 +173,7 @@ void CControl::followPath(const CPose &pose, SNDNavigation &snd) {
                             ? (nextWaypoint > 0 ? direction(path[nextWaypoint - 1], target) : pose.heading)
                             : direction(target, path[nextWaypoint + 1]);
     }
-    snd.GoTo(target.x, target.y, targetHeading, isFinalWaypoint);
+    snd.GoTo(target.x - offsetX, target.y - offsetY, targetHeading, isFinalWaypoint);
 }
 
 void CControl::recordTrajectory(const CPose &pose) {
