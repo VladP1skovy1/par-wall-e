@@ -218,7 +218,7 @@ bool SNDNavigation::init() {
 		fScanRes = lacfg.angularResolution;
 		iNumLPs = lacfg.scanSampleCount;
 		
-		if(fMaxRange == -1) fMaxRange = 10; 
+		if(fMaxRange == -1) fMaxRange = 5; 
 
 		DEBUG("Starting SND driver");
 		DEBUG("Robot radius: " << R << "; obstacle_avoid_dist " << safetyDistMax << "; fMaxRange " << fMaxRange);

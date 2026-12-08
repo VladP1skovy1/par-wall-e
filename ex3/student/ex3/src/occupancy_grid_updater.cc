@@ -9,9 +9,10 @@ using namespace imr;
 namespace {
     constexpr double HIT_BAND_HALF_WIDTH = 0.1;
     constexpr double MIN_VALID_RANGE = 0.20;
-    constexpr double DEFAULT_MAX_RANGE = 10.0;
-    constexpr double MIN_LIKELIHOOD = 0.05;
-    constexpr double MAX_LIKELIHOOD = 0.95;
+    constexpr double DEFAULT_MAX_RANGE = 5.0;
+    constexpr double MAX_ABS_BEAM_ANGLE = 1.75; // ~100 deg; ignore rear beams hitting the robot frame
+    constexpr double MIN_LIKELIHOOD = 0.35;
+    constexpr double MAX_LIKELIHOOD = 0.65;
     constexpr double MIN_OCCUPANCY = 0.01;
     constexpr double MAX_OCCUPANCY = 0.99;
 
@@ -72,22 +73,17 @@ void COccupancyGridUpdater::integrateScan(const CPose &robotPose, const CLaserSc
     const int beamCount = std::min<int>(scan.range.size(), laser.scanSampleCount);
 
     for (int beamIndex = 0; beamIndex < beamCount; ++beamIndex) {
-        const double measuredRange = scan.range[beamIndex];
-        if (!std::isfinite(measuredRange)) continue;
+        const double relativeAngle = laser.minAngle + beamIndex * laser.angularResolution;
+        if (std::abs(relativeAngle) > MAX_ABS_BEAM_ANGLE) continue;
 
-        double effectiveRange = measuredRange;
-        if (measuredRange == 0.0) {
-            // SICK LMS1xx reports 0.0 for out-of-range beams; clear free space up to maxRange.
-            effectiveRange = maxRange;
-        } else if (measuredRange < MIN_VALID_RANGE) {
-            // Ignore SICK error codes (0.001..0.015 m) and hits inside the robot footprint.
-            continue;
-        }
+        const double measuredRange = scan.range[beamIndex];
+        // Skip invalid/SICK error/out-of-range (0.0) values and hits inside the robot footprint.
+        if (!std::isfinite(measuredRange) || measuredRange < MIN_VALID_RANGE) continue;
 
         const LaserBeam beam{
             laserPosition,
-            robotPose.heading + laser.minAngle + beamIndex * laser.angularResolution,
-            std::min(effectiveRange, maxRange),
+            robotPose.heading + relativeAngle,
+            std::min(measuredRange, maxRange),
             maxRange,
         };
         integrateBeam(beam);

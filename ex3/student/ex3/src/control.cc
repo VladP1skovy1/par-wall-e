@@ -70,8 +70,11 @@ void CControl::main(void) {
 
     bool res = robot.getLaserSensorConfiguration(lacfg);
     if (lacfg.maxRange <= 0.0) {
-        // SICK LMS1xx driver reports maxRange = -1; use same fallback as SNDNavigation
-        lacfg.maxRange = 10.0;
+        // SICK LMS1xx driver reports maxRange = -1 and leaves x/y/z uninitialized
+        lacfg.maxRange = 5.0;
+        lacfg.x = 0.0;
+        lacfg.y = 0.0;
+        lacfg.z = 0.0;
     }
 
     std::cout << "Res " << res << std::endl;
